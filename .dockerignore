@@ -1,0 +1,13 @@
+frontend
+data
+reference
+demo_samples
+storage
+deploy
+__pycache__
+**/*.pt
+**/*.part
+models/**/data
+*.bat
+.git
+.github

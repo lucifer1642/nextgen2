@@ -1,0 +1,17 @@
+{
+  "clean": {
+    "auc": 0.9809881175734834,
+    "threshold_far_0_1pct": 0.20242150127887726,
+    "tar_at_far_0_1pct": 0.9609756097560975,
+    "observed_far": 0.005128205128205128,
+    "accuracy_at_threshold": 0.9775
+  },
+  "degraded": {
+    "auc": 0.9800125078173858,
+    "threshold_far_0_1pct": 0.2036275714635849,
+    "tar_at_far_0_1pct": 0.9560975609756097,
+    "observed_far": 0.0,
+    "accuracy_at_threshold": 0.9775
+  },
+  "n_test_pairs_scored": 400
+}

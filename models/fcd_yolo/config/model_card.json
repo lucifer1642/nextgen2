@@ -1,0 +1,35 @@
+{
+  "model": "YOLO26s (forged-character detector)",
+  "datasets": [
+    "FCD-P (Passports)",
+    "FCD-D (Driving Licences)",
+    "FCD-V (Visa Stickers)"
+  ],
+  "split_strategy": {
+    "train": [
+      "canada",
+      "ireland",
+      "korea",
+      "pakistan"
+    ],
+    "val": [
+      "australia",
+      "japan"
+    ],
+    "test": [
+      "usa"
+    ],
+    "group_overlap": 0
+  },
+  "training_config": {
+    "imgsz": 1024,
+    "epochs_completed": 39,
+    "batch": 16,
+    "patience": 15
+  },
+  "known_limitation": "Forgeries in the FCD datasets are simulated rather than real-world criminal forgeries.",
+  "artifacts": {
+    "pytorch_weights": "/kaggle/working/runs/fcd_yolo26s-2/weights/best.pt",
+    "onnx_model": "/kaggle/working/runs/fcd_yolo26s-2/weights/best.onnx"
+  }
+}

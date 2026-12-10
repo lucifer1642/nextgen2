@@ -1,0 +1,20 @@
+# Host the whole app on a server:   docker compose up -d --build
+# Then open http://<server>:3001   (only the UI port is published; the API stays internal)
+services:
+  backend:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - ./storage:/app/storage     # cases, uploads, users, reports persist here
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_URL: http://backend:8000
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    depends_on:
+      backend:
+        condition: service_healthy

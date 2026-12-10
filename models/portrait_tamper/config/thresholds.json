@@ -1,0 +1,6 @@
+{
+  "default_threshold": 0.5,
+  "thr_fpr_10pct": 0.6316685676574707,
+  "thr_fpr_1pct": 0.9137760996818542,
+  "img_size": 160
+}

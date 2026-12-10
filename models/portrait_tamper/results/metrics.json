@@ -1,0 +1,21 @@
+{
+  "val": {
+    "auc": 0.939264,
+    "accuracy": 0.88,
+    "f1": 0.8841698841698842,
+    "tpr_at_1pct_fpr": 0.476,
+    "tpr_at_10pct_fpr": 0.856
+  },
+  "test_heldout_identities": {
+    "auc": 0.9439519999999999,
+    "accuracy": 0.872,
+    "f1": 0.8769230769230769,
+    "tpr_at_1pct_fpr": 0.524,
+    "tpr_at_10pct_fpr": 0.844,
+    "fnr_at_val_10pct_fpr_threshold": 0.152,
+    "actual_test_fpr_at_val_threshold": 0.104
+  },
+  "onnx_max_abs_diff": 1.7881393432617188e-07,
+  "best_epoch": 7,
+  "epochs_run": 8
+}

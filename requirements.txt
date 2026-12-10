@@ -1,0 +1,13 @@
+# CPU runtime for nextgen.py (no GPU, no torch needed)
+numpy
+opencv-python
+onnxruntime
+rapidocr_onnxruntime
+rapidfuzz
+fastapi
+uvicorn
+python-multipart
+scikit-learn   # fusion calibrator + calibrate-face
+lightgbm       # M5 fusion model (models/fusion/fusion.txt)
+pandas
+matplotlib     # PDF case reports

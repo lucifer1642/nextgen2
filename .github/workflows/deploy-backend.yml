@@ -1,0 +1,57 @@
+# Deploys the backend API to a Hugging Face Space on every push to main.
+# One-time setup: add a repository secret HF_TOKEN (a Hugging Face token with "write" access).
+# The Space <your-hf-username>/nextgen2-api is created automatically on the first run.
+# Optional repository variable HF_SPACE_NAME to use another Space name.
+name: Deploy backend to Hugging Face
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["frontend/**", "**.md"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Push Space files
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          SPACE_NAME: ${{ vars.HF_SPACE_NAME || 'nextgen2-api' }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.sha }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then echo "::error::Add the HF_TOKEN repository secret (see README > Deploy)"; exit 1; fi
+          pip install -q huggingface_hub
+          mkdir space
+          sed -e "s|^ARG REPO=.*|ARG REPO=$REPO|" -e "s|^ARG REF=.*|ARG REF=$REF|" deploy/hf-space/Dockerfile > space/Dockerfile
+          cat > space/README.md <<'EOF'
+          ---
+          title: NextGen ID Screening API
+          emoji: 🪪
+          colorFrom: blue
+          colorTo: indigo
+          sdk: docker
+          app_port: 8000
+          pinned: false
+          ---
+          Backend API for NextGen ID Screening. Built from GitHub on every push; see /api/health.
+          EOF
+          python - <<'EOF'
+          import os
+          from huggingface_hub import HfApi
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          space = f'{api.whoami()["name"]}/{os.environ["SPACE_NAME"]}'
+          api.create_repo(space, repo_type="space", space_sdk="docker", exist_ok=True)
+          api.upload_folder(folder_path="space", repo_id=space, repo_type="space",
+                            commit_message=f'Deploy {os.environ["REF"][:7]}')
+          sub = space.replace("/", "-").replace("_", "-").lower()
+          print(f"Space: https://huggingface.co/spaces/{space}")
+          print(f"API:   https://{sub}.hf.space/api/health")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(f"Backend URL for Vercel (BACKEND_URL): **https://{sub}.hf.space**\n")
+          EOF

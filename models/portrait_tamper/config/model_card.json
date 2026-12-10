@@ -1,0 +1,60 @@
+{
+  "model": "resnet18 (timm, ImageNet-1k pretrained) portrait photo-swap detector",
+  "stage": "M2 stage 2: document-portrait adaptation",
+  "input_shape": [
+    1,
+    3,
+    160,
+    160
+  ],
+  "normalisation": "ImageNet mean/std",
+  "split_strategy": {
+    "method": "group split by identity (md5 70/15/15)",
+    "train": 800,
+    "val": 250,
+    "test": 250,
+    "group_overlap": 0
+  },
+  "samples_per_epoch": {
+    "train": 1600,
+    "val": 500,
+    "test": 500
+  },
+  "training_config": {
+    "experiment_name": "portrait_photo_swap_stage2",
+    "model_name": "resnet18",
+    "pretrained": "timm ImageNet-1k",
+    "num_classes": 2,
+    "img_size": 160,
+    "frozen": [
+      "conv1",
+      "bn1",
+      "layer1",
+      "layer2"
+    ],
+    "batch_size": 32,
+    "epochs": 8,
+    "lr": 0.0005,
+    "weight_decay": 0.05,
+    "label_smoothing": 0.1,
+    "warmup_pct": 0.1,
+    "grad_clip": 1.0,
+    "optimizer": "AdamW",
+    "scheduler": "OneCycleLR",
+    "seed": 42,
+    "device": "cpu",
+    "portraits": {
+      "train": 800,
+      "val": 250,
+      "test": 250
+    },
+    "augmentation": "flip, blur, tone shift, gaussian noise, JPEG 55-95",
+    "tamper": "cv2.seamlessClone of a different identity's face (NORMAL/MIXED clone, +-10% size, +-4px offset); half of genuine samples are self-pastes so a seam alone is not evidence"
+  },
+  "data": "LFW portraits; tampered class is built in the dataloader with cv2.seamlessClone (nothing saved to disk)",
+  "known_limitation": "Photo swaps are generated with seamlessClone; real-world swaps may use other editing tools.",
+  "artifacts": {
+    "pytorch_weights": "weights/best.pt",
+    "onnx_model": "weights/best.onnx"
+  }
+}

@@ -1,0 +1,27 @@
+# runtime data: cases, uploaded IDs/selfies, password hashes, reports
+storage/
+
+# datasets (LFW etc.)
+data/
+
+# large model weights: ONNX comes from the GitHub release (scripts/fetch_models.py), .pt are training checkpoints
+*.onnx
+*.pt
+*.part
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# frontend
+node_modules/
+.next/
+.env*.local
+*.tsbuildinfo
+.vercel
+
+# misc
+.DS_Store
+Thumbs.db

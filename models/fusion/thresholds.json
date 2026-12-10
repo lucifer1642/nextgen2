@@ -1,0 +1,21 @@
+{
+  "review": 0.7218909322827378,
+  "reject": 0.9516070329188657,
+  "features": [
+    "yolo_max_conf",
+    "yolo_num_boxes",
+    "yolo_boxes_in_mrz",
+    "photo_tamper_prob",
+    "photo_splice_prob",
+    "mrz_legible",
+    "mrz_checkdigit_fail_count",
+    "mrz_printed_mismatch_count",
+    "text_tamper_max_prob",
+    "text_tamper_mean_prob",
+    "face_cosine",
+    "doc_face_found",
+    "selfie_face_found",
+    "deepfake_prob"
+  ],
+  "note": "review = 10% FPR, reject = 1% FPR on out-of-fold genuine composites"
+}

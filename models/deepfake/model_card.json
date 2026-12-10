@@ -1,0 +1,34 @@
+{
+  "source": "https://huggingface.co/prithivMLmods/Deep-Fake-Detector-v2-Model",
+  "license": "apache-2.0",
+  "architecture": "ViT (google/vit-base-patch16-224-in21k fine-tuned)",
+  "id2label": {
+    "0": "Realism",
+    "1": "Deepfake"
+  },
+  "fake_index": 1,
+  "image_mean": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "image_std": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "input_size": 224,
+  "onnx_max_abs_diff": 1.6205012798309326e-07,
+  "use": "selfie frames: P(deepfake) on the face crop",
+  "threshold": 0.8910764682292938,
+  "calibration": {
+    "method": "threshold = 99th percentile of P(deepfake) on real LFW face photos (1% false-alarm rate on genuine selfies)",
+    "n": 299,
+    "mean": 0.6785439750472438,
+    "p50": 0.7528149485588074,
+    "p90": 0.863578462600708,
+    "p95": 0.8779059290885923,
+    "p99": 0.8910764682292938,
+    "frac_over_0_5": 0.8160535117056856
+  }
+}

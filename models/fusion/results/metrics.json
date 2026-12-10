@@ -1,0 +1,50 @@
+{
+  "cv_auc": 0.9399736815467152,
+  "cv_fold_auc": [
+    0.9318181818181818,
+    0.9722222222222222,
+    0.8838383838383839,
+    0.9671717171717171,
+    0.9437340153452685
+  ],
+  "test_auc": 0.9603841536614646,
+  "test_brier": 0.06786964570496037,
+  "tpr_at_review": 0.8823529411764706,
+  "fpr_at_review": 0.04081632653061224,
+  "tpr_at_reject": 0.6078431372549019,
+  "fpr_at_reject": 0.02040816326530612,
+  "detection_rate_by_scenario_at_review": {
+    "genuine": 0.04081632653061224,
+    "impostor": 1.0,
+    "photo_swap": 0.6923076923076923,
+    "mrz_tamper": 1.0,
+    "printed_tamper": 0.7777777777777778
+  },
+  "calibrator": "platt",
+  "trees": 70,
+  "n_train": 200,
+  "n_test": 100,
+  "features": [
+    "yolo_max_conf",
+    "yolo_num_boxes",
+    "yolo_boxes_in_mrz",
+    "photo_tamper_prob",
+    "photo_splice_prob",
+    "mrz_legible",
+    "mrz_checkdigit_fail_count",
+    "mrz_printed_mismatch_count",
+    "text_tamper_max_prob",
+    "text_tamper_mean_prob",
+    "face_cosine",
+    "doc_face_found",
+    "selfie_face_found",
+    "deepfake_prob"
+  ],
+  "test_auc_without_module": {
+    "M1_yolo": 0.9603841536614646,
+    "M2_photo": 0.9515806322529012,
+    "M3_rules": 0.7903161264505802,
+    "M3_text_classifier": 0.9663865546218486,
+    "M4_face": 0.7963185274109644
+  }
+}

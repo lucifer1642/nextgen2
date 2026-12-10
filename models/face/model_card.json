@@ -1,0 +1,6 @@
+{
+  "model": "InsightFace buffalo_l: SCRFD det_10g + ArcFace w600k_r50 (pretrained, no training)",
+  "calibration": "LFW pairsDevTrain (400 pairs sampled) + 99776 random impostor pairs; evaluated on 400 pairsDevTest pairs",
+  "degradation": "downscale, blur, JPEG 30-60, gaussian noise on one image of each pair",
+  "licence_note": "buffalo_l weights are for non-commercial research use"
+}

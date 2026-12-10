@@ -1,0 +1,30 @@
+text crops per split: {'train': 2400, 'val': 600, 'test': 600} | name pools: {'train': 4011, 'val': 838, 'test': 900}
+text epoch 1/8  train_loss 0.6904  train_acc 0.531  val_loss 0.6756  val_auc 0.6072  val_acc 0.593  val_f1 0.523  167.7s  *best
+text epoch 2/8  train_loss 0.6343  train_acc 0.651  val_loss 0.6222  val_auc 0.7477  val_acc 0.665  val_f1 0.695  167.8s  *best
+text epoch 3/8  train_loss 0.5948  train_acc 0.696  val_loss 0.5190  val_auc 0.8122  val_acc 0.735  val_f1 0.694  161.4s  *best
+text epoch 4/8  train_loss 0.5557  train_acc 0.730  val_loss 0.5083  val_auc 0.8157  val_acc 0.730  val_f1 0.662  162.7s  *best
+text epoch 5/8  train_loss 0.5310  train_acc 0.763  val_loss 0.4703  val_auc 0.8429  val_acc 0.773  val_f1 0.754  151.1s  *best
+text epoch 6/8  train_loss 0.5318  train_acc 0.762  val_loss 0.4671  val_auc 0.8519  val_acc 0.780  val_f1 0.753  146.0s  *best
+text epoch 7/8  train_loss 0.5312  train_acc 0.767  val_loss 0.4604  val_auc 0.8577  val_acc 0.780  val_f1 0.755  147.8s  *best
+text epoch 8/8  train_loss 0.5200  train_acc 0.780  val_loss 0.4604  val_auc 0.8587  val_acc 0.787  val_f1 0.761  139.9s  *best
+reload check: best val AUC during training 0.8587 | after reload 0.8587
+ONNX max abs diff vs PyTorch: 2.09e-07
+{
+  "val": {
+    "auc": 0.8587,
+    "accuracy": 0.7866666666666666,
+    "f1": 0.7611940298507462,
+    "tpr_at_1pct_fpr": 0.49666666666666665,
+    "tpr_at_10pct_fpr": 0.6633333333333333
+  },
+  "test": {
+    "auc": 0.8681666666666666,
+    "accuracy": 0.7816666666666666,
+    "f1": 0.7542213883677298,
+    "tpr_at_1pct_fpr": 0.46,
+    "tpr_at_10pct_fpr": 0.6666666666666666
+  },
+  "onnx_max_abs_diff": 2.086162567138672e-07,
+  "best_epoch": 8,
+  "epochs_run": 8
+}

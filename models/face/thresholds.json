@@ -1,0 +1,14 @@
+{
+  "thresholds": {
+    "clean": {
+      "far_0.1pct": 0.20242150127887726,
+      "far_1pct": 0.14497175812721252
+    },
+    "degraded": {
+      "far_0.1pct": 0.2036275714635849,
+      "far_1pct": 0.14558722078800201
+    }
+  },
+  "face_match_threshold": 0.2036275714635849,
+  "note": "FAR 0.1% on impostor pairs of LFW DevTrain identities, one side degraded to mimic a passport portrait"
+}

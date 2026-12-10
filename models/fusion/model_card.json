@@ -1,0 +1,46 @@
+{
+  "model": "LightGBM fusion (binary log-loss) + probability calibration",
+  "params": {
+    "objective": "binary",
+    "num_leaves": 15,
+    "learning_rate": 0.05,
+    "n_estimators": 400,
+    "min_child_samples": 5,
+    "subsample": 0.9,
+    "subsample_freq": 1,
+    "colsample_bytree": 0.9,
+    "random_state": 42,
+    "verbose": -1
+  },
+  "cv": "5-fold stratified, early stopping 30",
+  "features": [
+    "yolo_max_conf",
+    "yolo_num_boxes",
+    "yolo_boxes_in_mrz",
+    "photo_tamper_prob",
+    "photo_splice_prob",
+    "mrz_legible",
+    "mrz_checkdigit_fail_count",
+    "mrz_printed_mismatch_count",
+    "text_tamper_max_prob",
+    "text_tamper_mean_prob",
+    "face_cosine",
+    "doc_face_found",
+    "selfie_face_found",
+    "deepfake_prob"
+  ],
+  "training_data": "200 screening composites from validation identities (base-model outputs only)",
+  "test_data": "100 composites from held-out test identities",
+  "scenarios": {
+    "genuine": 0.45,
+    "impostor": 0.17,
+    "photo_swap": 0.16,
+    "mrz_tamper": 0.11,
+    "printed_tamper": 0.11
+  },
+  "composites": "Passport data pages rendered at load time with LFW portraits, TD3 MRZ with ICAO check digits; selfies are other LFW images of the same (genuine) or another (impostor) person",
+  "operating_points": {
+    "review": 0.7218909322827378,
+    "reject": 0.9516070329188657
+  }
+}
