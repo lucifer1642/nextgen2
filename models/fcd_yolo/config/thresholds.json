@@ -1,5 +1,21 @@
 {
-  "conf_threshold": 0.25,
+  "conf_threshold": 0.5,
   "iou_threshold": 0.45,
-  "note": "Default detection thresholds for YOLO26s ONNX inference."
+  "imgsz": 640,
+  "tile": true,
+  "tile_overlap": 128,
+  "max_side": 1280,
+  "calibration": {
+    "method": "Highest box confidence on 120 generated documents from held-out LFW test identities (models/fusion composites). None contain FCD-style forged characters, so every box is a false alarm.",
+    "documents_flagged_at_threshold": {
+      "0.25": 0.258,
+      "0.30": 0.192,
+      "0.35": 0.175,
+      "0.40": 0.133,
+      "0.50": 0.042
+    },
+    "max_conf_p95": 0.49,
+    "not_measured": "Recall on FCD forgeries at this threshold (no FCD data on the CPU machine). Ultralytics reports val precision 0.50 / recall 0.21 at its own best-F1 confidence."
+  },
+  "note": "fcd-v2. conf_threshold 0.5 keeps false alarms on clean generated documents under 5% (the Ultralytics default 0.25 flags about 1 in 4). The model was trained on 640x640 tiles at native resolution, so documents larger than one tile are scanned with overlapping tiles."
 }

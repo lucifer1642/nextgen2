@@ -2,8 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import GovShell from "@/components/GovShell";
+import { BarChart3, Database, ScanText } from "lucide-react";
+import AppShell from "@/components/AppShell";
 import { api } from "@/services/api";
+import { Card, CardHeader, EmptyState, PageHeader } from "@/components/ui";
+
+const axis = { fontSize: 11, fill: "#71717A" };
 
 export default function AnalyticsPage() {
   const [data, setData] = useState<any>(null);
@@ -16,53 +20,58 @@ export default function AnalyticsPage() {
   const perfBars: Array<{ metric: string; val: number; test: number }> = evalData.bars || [];
 
   return (
-    <GovShell>
+    <AppShell>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-[#0B2545]">Analytics & Held-Out Benchmark Performance</h1>
-          <p className="text-sm text-slate-600">
-            Actual measured evaluation metrics from held-out test splits and live screening volume.
-          </p>
-        </div>
+        <PageHeader title="Analytics" description="Validation and held-out test scores for every model, measured on data the models never saw." />
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
-            <h2 className="text-sm font-bold text-[#0B2545] uppercase tracking-wider mb-4">
-              Held-Out Test Benchmark (%)
-            </h2>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={perfBars}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis dataKey="metric" tick={{ fontSize: 10 }} interval={0} />
-                  <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
-                  <Tooltip />
-                  <Legend />
-                  <Bar dataKey="val" name="Validation" fill="#1E40AF" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="test" name="Held-out test" fill="#138808" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.6fr_1fr]">
+          <Card>
+            <CardHeader title="Validation vs held-out test" description="Score in percent (AUC, mAP50 or TAR, depending on the model)" />
+            <div className="h-80 p-4">
+              {perfBars.length ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={perfBars} margin={{ top: 8, right: 8, left: -16, bottom: 32 }} barGap={3}>
+                    <CartesianGrid vertical={false} stroke="#F4F4F5" />
+                    <XAxis dataKey="metric" tick={axis} axisLine={false} tickLine={false} interval={0} angle={-20} textAnchor="end" height={56} />
+                    <YAxis domain={[0, 100]} tick={axis} axisLine={false} tickLine={false} />
+                    <Tooltip cursor={{ fill: "#F4F4F5" }} contentStyle={{ borderRadius: 8, border: "1px solid #E4E4E7", fontSize: 12 }} />
+                    <Legend iconType="circle" wrapperStyle={{ fontSize: 12, paddingTop: 8 }} verticalAlign="top" align="right" />
+                    <Bar dataKey="val" name="Validation" fill="#A5B4FC" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                    <Bar dataKey="test" name="Held-out test" fill="#4F46E5" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <EmptyState icon={<BarChart3 className="h-4 w-4" />} title="No evaluation data" description="Held-out metrics appear once the models' metrics files are present." />
+              )}
             </div>
-          </div>
+          </Card>
 
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
-            <h2 className="text-sm font-bold text-[#0B2545] uppercase tracking-wider">
-              Evaluation Summary Notes
-            </h2>
-            <p className="text-xs text-slate-600 leading-relaxed">{evalData.notes || "Run training/generate_metrics.py to populate held-out evaluation."}</p>
-            <div className="grid grid-cols-2 gap-3 text-xs pt-2">
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                <div className="text-slate-500">Test Samples</div>
-                <div className="text-lg font-bold text-[#0B2545]">{evalData.test_samples ?? 0}</div>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                <div className="text-slate-500">OCR Backend</div>
-                <div className="text-lg font-bold text-[#0B2545] uppercase">{evalData.ocr?.backend ?? "N/A"}</div>
-              </div>
+          <div className="space-y-6">
+            <Card>
+              <CardHeader title="About these numbers" />
+              <p className="px-5 py-4 text-[13px] leading-relaxed text-zinc-600">
+                {evalData.notes || "Held-out results are read from each model's own metrics file."}
+              </p>
+            </Card>
+            <div className="grid grid-cols-2 gap-4">
+              <Card className="p-4">
+                <div className="flex items-center gap-2 text-[13px] text-zinc-500">
+                  <Database className="h-3.5 w-3.5" />
+                  Test samples
+                </div>
+                <div className="mt-2 text-2xl font-semibold tracking-tight text-zinc-950 tabular">{(evalData.test_samples ?? 0).toLocaleString()}</div>
+              </Card>
+              <Card className="p-4">
+                <div className="flex items-center gap-2 text-[13px] text-zinc-500">
+                  <ScanText className="h-3.5 w-3.5" />
+                  OCR engine
+                </div>
+                <div className="mt-2 truncate text-lg font-semibold tracking-tight text-zinc-950">{evalData.ocr?.backend ?? "—"}</div>
+              </Card>
             </div>
           </div>
         </div>
       </div>
-    </GovShell>
+    </AppShell>
   );
 }

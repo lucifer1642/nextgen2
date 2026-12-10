@@ -34,7 +34,7 @@ All numbers below are real results on held-out test data, read from each model's
 
 | # | Plan item | Status | Result (held-out test) | Where |
 |---|---|---|---|---|
-| M1 | YOLO26s forged-character detector, country split, ONNX | ✅ trained on Kaggle GPU (weak) | mAP50 0.09 | models/fcd_yolo |
+| M1 | YOLO26s forged-character detector, country split, ONNX | ✅ retrained on Kaggle GPU (fcd-v2, labels fixed, 640px tiles; still weak) | mAP50 0.14 (visa 0.35, driving licence 0.09, passport 0.02); val 0.24. v1 was 0.09 / val 0.14 | models/fcd_yolo |
 | M2 | ViT-B/16 stage 1 on CASIA 2.0, source-image split, ONNX | ✅ trained on Kaggle GPU | AUC 0.946 | models/vit_casia2 |
 | M2 | Stage 2: portrait photo-swap (seamlessClone on LFW faces, identity split) | ✅ trained on CPU (ResNet-18, 8 epochs) | AUC 0.944, acc 87.2%, TPR 84.4% @ 10% FPR | models/portrait_tamper |
 | M3 | OCR (RapidOCR) + ICAO 9303 check digits + printed-vs-MRZ | ✅ rules, no training needed | — | nextgen.py §5 |
@@ -56,10 +56,20 @@ No GPU. The two GPU models (M1, M2 stage 1) come from Kaggle. Everything trained
 pretrained CNNs (ResNet-18, partly frozen) and small datasets so it fits on a laptop CPU.
 
 ## Known problems to state in the report
-1. **M1 visa labels were probably empty in the Kaggle run.** The manifest marks all 11,996
-   visas label 0 (no boxes), but the Colab audit parsed 65,978 forged-character boxes on
-   them. This likely explains the low mAP50. The ablation agrees: removing YOLO does not
-   change fusion AUC. Fix: retrain with the Colab parser (cell 5); needs a GPU.
+1. **M1 is still weak and does not influence the decision.** The first Kaggle run (fcd-v1) had
+   empty visa labels. fcd-v2 fixes the label parsing (all three document types now have boxes;
+   see `fixes_from_v1` in models/fcd_yolo/config/model_card.json) and trains on 640px tiles at
+   native resolution. Held-out USA results: mAP50 0.137 overall, visa 0.351, driving licence
+   0.094, passport 0.015 (precision 0.04, so most passport boxes on an unseen template are false
+   alarms). Validation mAP50 moved between 0.05 and 0.24 from epoch to epoch; the shipped
+   weights are the best epoch (11 of 17).
+   - The fusion model was trained while fcd-v1 returned no boxes at all, so it has zero splits
+     on the three YOLO features (hence "no YOLO 0.960" in the ablation). It was not retrained:
+     swapping in fcd-v2 leaves every fraud probability and every fusion metric above unchanged.
+     M1 only adds a low-severity reason, a WARN evidence line and red boxes on the annotated image.
+   - Confidence threshold is 0.50, not the Ultralytics default 0.25: at 0.25 fcd-v2 puts a box on
+     26% of clean generated documents, at 0.50 on 4% (120 documents, see
+     models/fcd_yolo/config/thresholds.json). Recall on FCD at 0.50 was not measured.
 2. Tampering for the portrait, text and fusion models is generated (seamlessClone face swaps,
    re-printed characters, generated TD3 documents), not real criminal forgeries. Results on
    real documents will be lower.
@@ -73,9 +83,9 @@ pretrained CNNs (ResNet-18, partly frozen) and small datasets so it fits on a la
 7. buffalo_l weights are for non-commercial research use; YOLO weights are AGPL-3.0.
 
 ## Optional if time allows (needs a Kaggle token, kaggle.json)
-- Download FCD and run `screen` on ~100 USA test documents to report end-to-end numbers.
-- Overnight CPU fine-tune of M1 from best.pt at 640px with corrected visa labels
-  (needs `pip install ultralytics`; roughly 1 h per epoch on 30% of the data).
+- Download FCD and run `screen` on ~100 USA test documents to report end-to-end numbers and to
+  measure M1 recall at the 0.50 threshold.
+- Retrain the fusion on documents that contain FCD forgeries so the M1 features carry weight.
 
 ## API contract for the front end
 `POST /api/screen` (multipart/form-data): `document` (file, required), `selfie` (file, optional),
@@ -88,7 +98,7 @@ Response:
   "fraud_probability": 0.0041,
   "reasons": [{"code": "face_mismatch", "severity": "high", "message": "..."}],
   "modules": {
-    "forged_characters": {"max_conf": 0.1, "boxes": 0, "boxes_in_mrz": 0, "threshold": 0.25},
+    "forged_characters": {"max_conf": 0.1, "boxes": 0, "boxes_in_mrz": 0, "threshold": 0.5},
     "photo_tamper": {"prob": 0.05, "threshold": 0.4437, "flagged": false},
     "mrz": {"legible": true, "checkdigit_fails": 0, "printed_mismatches": 1},
     "face_match": {"cosine": 0.79, "threshold": 0.3, "match": true, "doc_face_found": true, "selfie_face_found": true},

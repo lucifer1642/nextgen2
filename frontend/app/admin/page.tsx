@@ -1,9 +1,27 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import GovShell from "@/components/GovShell";
+import { UserPlus } from "lucide-react";
+import AppShell from "@/components/AppShell";
 import { api } from "@/services/api";
 import { User } from "@/types";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  cn,
+  inputClass,
+  labelClass,
+  PageHeader,
+  tableClass,
+  tdClass,
+  theadClass,
+  thClass,
+  titleCase,
+  trClass,
+} from "@/components/ui";
 
 export default function AdminPage() {
   const [users, setUsers] = useState<User[]>([]);
@@ -13,7 +31,7 @@ export default function AdminPage() {
   const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("Verification Officer");
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ tone: "success" | "danger" | "brand"; text: string } | null>(null);
 
   const load = async () => {
     try {
@@ -22,7 +40,7 @@ export default function AdminPage() {
       setLogs(lRes.logs);
       setRetentionDays(lRes.retention_days);
     } catch (e: any) {
-      setMsg(e.message || "Admin access required.");
+      setMsg({ tone: "danger", text: e.message || "Administrator access is required." });
     }
   };
 
@@ -33,12 +51,16 @@ export default function AdminPage() {
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
-    await api.createUser({ email, full_name: fullName, password, role });
-    setEmail("");
-    setFullName("");
-    setPassword("");
-    setMsg("User created.");
-    load();
+    try {
+      await api.createUser({ email, full_name: fullName, password, role });
+      setEmail("");
+      setFullName("");
+      setPassword("");
+      setMsg({ tone: "success", text: `Account created for ${fullName}.` });
+      load();
+    } catch (err: any) {
+      setMsg({ tone: "danger", text: err.message || "Could not create the account." });
+    }
   };
 
   const toggleActive = async (u: User) => {
@@ -48,140 +70,133 @@ export default function AdminPage() {
 
   const saveRetention = async () => {
     await api.updateRetention(retentionDays);
-    setMsg(`Retention policy updated to ${retentionDays} days.`);
+    setMsg({ tone: "success", text: `Cases are now kept for ${retentionDays} days.` });
+  };
+
+  const fmtTime = (s: string) => {
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? s : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   };
 
   return (
-    <GovShell>
+    <AppShell>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-[#0B2545]">Administration, RBAC & Audit Logs</h1>
-          <p className="text-sm text-slate-600">Manage authorized officers, data-retention policy, and DPDP audit logs.</p>
-        </div>
+        <PageHeader title="Admin and audit" description="Manage accounts, set how long case data is kept, and review the audit trail." />
 
-        {msg && <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 text-xs">{msg}</div>}
+        {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <form onSubmit={handleCreateUser} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
-            <h2 className="text-sm font-bold text-[#0B2545] uppercase tracking-wider">Create User</h2>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email"
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
-            />
-            <input
-              type="text"
-              required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Full Name"
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
-            />
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Initial Password"
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
-            />
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="Verification Officer">Verification Officer</option>
-              <option value="Reviewer">Reviewer</option>
-              <option value="Administrator">Administrator</option>
-            </select>
-            <button type="submit" className="w-full py-2 rounded-lg bg-[#0B2545] text-white text-xs font-semibold">
-              Create Account
-            </button>
-          </form>
-
-          <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-[#0B2545] uppercase tracking-wider">Authorized Users</h2>
-              <div className="flex items-center gap-2 text-xs">
-                <span>Retention (days):</span>
-                <input
-                  type="number"
-                  value={retentionDays}
-                  onChange={(e) => setRetentionDays(Number(e.target.value))}
-                  className="w-20 px-2 py-1 border border-slate-300 rounded"
-                />
-                <button onClick={saveRetention} className="px-3 py-1 rounded bg-[#1E40AF] text-white font-semibold">
-                  Save
-                </button>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[340px_1fr]">
+          <Card>
+            <CardHeader title="Create an account" />
+            <form onSubmit={handleCreateUser} className="space-y-4 p-5">
+              <div>
+                <label htmlFor="u-name" className={labelClass}>Full name</label>
+                <input id="u-name" type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} className={inputClass} />
               </div>
-            </div>
+              <div>
+                <label htmlFor="u-email" className={labelClass}>Email</label>
+                <input id="u-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
+              </div>
+              <div>
+                <label htmlFor="u-pass" className={labelClass}>Initial password</label>
+                <input id="u-pass" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
+              </div>
+              <div>
+                <label htmlFor="u-role" className={labelClass}>Role</label>
+                <select id="u-role" value={role} onChange={(e) => setRole(e.target.value)} className={inputClass}>
+                  <option value="Verification Officer">Verification Officer</option>
+                  <option value="Reviewer">Reviewer</option>
+                  <option value="Administrator">Administrator</option>
+                </select>
+              </div>
+              <Button type="submit" className="w-full">
+                <UserPlus className="h-4 w-4" />
+                Create account
+              </Button>
+            </form>
+          </Card>
+
+          <Card className="overflow-hidden">
+            <CardHeader
+              title="Users"
+              description={`${users.length} accounts`}
+              action={
+                <div className="flex items-center gap-2">
+                  <label htmlFor="retention" className="text-[13px] text-zinc-500">Keep cases for</label>
+                  <input id="retention" type="number" min={1} value={retentionDays} onChange={(e) => setRetentionDays(Number(e.target.value))} className={cn(inputClass, "h-8 w-20")} />
+                  <span className="text-[13px] text-zinc-500">days</span>
+                  <Button size="sm" variant="secondary" onClick={saveRetention}>Save</Button>
+                </div>
+              }
+            />
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+              <table className={tableClass}>
+                <thead className={theadClass}>
                   <tr>
-                    <th className="px-3 py-2">Name</th>
-                    <th className="px-3 py-2">Email</th>
-                    <th className="px-3 py-2">Role</th>
-                    <th className="px-3 py-2">Status</th>
-                    <th className="px-3 py-2">Action</th>
+                    <th className={thClass}>Name</th>
+                    <th className={thClass}>Email</th>
+                    <th className={thClass}>Role</th>
+                    <th className={thClass}>Status</th>
+                    <th className={cn(thClass, "text-right")}>Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody>
                   {users.map((u) => (
-                    <tr key={u.id}>
-                      <td className="px-3 py-2 font-medium">{u.full_name}</td>
-                      <td className="px-3 py-2">{u.email}</td>
-                      <td className="px-3 py-2">{u.role}</td>
-                      <td className="px-3 py-2">{u.is_active ? "ACTIVE" : "DISABLED"}</td>
-                      <td className="px-3 py-2">
-                        <button
-                          onClick={() => toggleActive(u)}
-                          className="text-[#1E40AF] font-semibold hover:underline"
-                        >
+                    <tr key={u.id} className={trClass}>
+                      <td className={cn(tdClass, "font-medium text-zinc-900")}>{u.full_name}</td>
+                      <td className={cn(tdClass, "text-zinc-600")}>{u.email}</td>
+                      <td className={tdClass}>
+                        <Badge tone={u.role === "Administrator" ? "brand" : "neutral"}>{u.role}</Badge>
+                      </td>
+                      <td className={tdClass}>
+                        <Badge tone={u.is_active ? "success" : "neutral"} dot>{u.is_active ? "Active" : "Disabled"}</Badge>
+                      </td>
+                      <td className={cn(tdClass, "text-right")}>
+                        <Button size="sm" variant="ghost" onClick={() => toggleActive(u)}>
                           {u.is_active ? "Disable" : "Enable"}
-                        </button>
+                        </Button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </div>
+          </Card>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="px-5 py-3 border-b border-slate-200 font-bold text-sm text-[#0B2545] uppercase tracking-wider">
-            Security Audit Logs (DPDP-Compliant — No Raw PII/Passwords Logged)
-          </div>
-          <div className="overflow-x-auto max-h-80">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+        <Card className="overflow-hidden">
+          <CardHeader title="Audit log" description="Who did what and when. Document contents and passwords are never logged." />
+          <div className="max-h-[420px] overflow-auto">
+            <table className={tableClass}>
+              <thead className={cn(theadClass, "sticky top-0 z-10 bg-zinc-50")}>
                 <tr>
-                  <th className="px-4 py-2">Timestamp</th>
-                  <th className="px-4 py-2">Actor</th>
-                  <th className="px-4 py-2">Action</th>
-                  <th className="px-4 py-2">Resource</th>
-                  <th className="px-4 py-2">Details</th>
+                  <th className={thClass}>Time</th>
+                  <th className={thClass}>Actor</th>
+                  <th className={thClass}>Action</th>
+                  <th className={thClass}>Resource</th>
+                  <th className={thClass}>Details</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {logs.map((l) => (
-                  <tr key={l.id}>
-                    <td className="px-4 py-2 font-mono">{l.created_at}</td>
-                    <td className="px-4 py-2">{l.user_email || "System"}</td>
-                    <td className="px-4 py-2 font-semibold">{l.action}</td>
-                    <td className="px-4 py-2">{l.resource_type} {l.resource_id ? `(${l.resource_id})` : ""}</td>
-                    <td className="px-4 py-2 text-slate-500">{l.details || "-"}</td>
+                  <tr key={l.id} className={trClass}>
+                    <td className={cn(tdClass, "whitespace-nowrap text-zinc-500 tabular")}>{fmtTime(l.created_at)}</td>
+                    <td className={tdClass}>{l.user_email || "System"}</td>
+                    <td className={tdClass}>
+                      <span className="font-mono text-[12px] text-zinc-800">{l.action}</span>
+                    </td>
+                    <td className={cn(tdClass, "text-zinc-600")}>
+                      {titleCase(l.resource_type)}
+                      {l.resource_id ? <span className="ml-1 font-mono text-[11px] text-zinc-400">{l.resource_id}</span> : null}
+                    </td>
+                    <td className={cn(tdClass, "text-zinc-500")}>{l.details || "—"}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
+        </Card>
       </div>
-    </GovShell>
+    </AppShell>
   );
 }

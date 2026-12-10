@@ -84,6 +84,11 @@ export const api = {
   getCase: (caseId: string) => apiFetch<VerificationCase>(`/api/verification/${caseId}`),
   getHistory: (params: URLSearchParams) =>
     apiFetch<{ total: number; page: number; page_size: number; items: any[] }>(`/api/verification/history?${params.toString()}`),
+  submitCase: (caseId: string, payload: { recommendation: string; notes: string; field_corrections: Record<string, string> }) =>
+    apiFetch<VerificationCase>(`/api/verification/${caseId}/submit`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   submitReview: (caseId: string, payload: { decision: string; notes: string; field_corrections: Record<string, string> }) =>
     apiFetch<VerificationCase>(`/api/verification/${caseId}/review`, {
       method: "POST",

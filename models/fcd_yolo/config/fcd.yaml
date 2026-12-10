@@ -1,6 +1,7 @@
-path: /kaggle/working/fcd_yolo
+path: /kaggle/temp/fcd_v2
 train: images/train
 val: images/val
 test: images/test
+nc: 1
 names:
-  0: forged_char
+  0: forged_character

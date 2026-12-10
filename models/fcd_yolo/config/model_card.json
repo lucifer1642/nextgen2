@@ -1,5 +1,15 @@
 {
-  "model": "YOLO26s (forged-character detector)",
+  "model": "YOLO26s (yolo26s.pt) Forged-Character Detector v2",
+  "version": "fcd-v2",
+  "classes": {
+    "0": "forged_character"
+  },
+  "input_shape": [
+    1,
+    3,
+    640,
+    640
+  ],
   "datasets": [
     "FCD-P (Passports)",
     "FCD-D (Driving Licences)",
@@ -7,10 +17,10 @@
   ],
   "split_strategy": {
     "train": [
-      "canada",
       "ireland",
-      "korea",
-      "pakistan"
+      "pakistan",
+      "canada",
+      "korea"
     ],
     "val": [
       "australia",
@@ -21,15 +31,37 @@
     ],
     "group_overlap": 0
   },
-  "training_config": {
-    "imgsz": 1024,
-    "epochs_completed": 39,
-    "batch": 16,
-    "patience": 15
+  "split_samples": {
+    "train": 34961,
+    "val": 11736,
+    "test": 17007,
+    "note": "640x640 samples (tiles for large scans) counted from data/manifest_v2.csv; 347,972 forged-character boxes in total"
   },
-  "known_limitation": "Forgeries in the FCD datasets are simulated rather than real-world criminal forgeries.",
+  "training_config": {
+    "imgsz": 640,
+    "epochs_requested": 20,
+    "epochs_completed": 17,
+    "best_epoch": 11,
+    "batch": 32,
+    "patience": 6,
+    "optimizer": "AdamW",
+    "lr0": 0.001,
+    "cos_lr": true
+  },
+  "fixes_from_v1": [
+    "Unified JSON parser across Passports (list), Driving Licences (list + integer ID matching for USA), and Visas (dict['bbox'])",
+    "All forged characters mapped to class 0 across FCD-P, FCD-D, and FCD-V (eliminating 2,999 false empty visa backgrounds)",
+    "Excluded unannotated folders (passport/canada, visa/china) and handled 'josn files' typo in passport/ireland",
+    "Preserved 1:1 native pixel resolution via 640x640 overlapping tiling for large document scans",
+    "Balanced all 3 document types across train/val/test with 0 country overlap"
+  ],
+  "inference": "Fixed 640x640 ONNX input. nextgen.py runs overlapping 640x640 tiles at native resolution (long side capped at 1280) and merges the boxes with NMS; documents that fit in one tile are letterboxed.",
+  "onnx_max_abs_diff": 0.011444091796875,
+  "known_limitation": "Forgeries in the FCD datasets are simulated rather than real-world criminal forgeries. Cross-template generalization is weak on passports (USA test mAP50 0.015); validation mAP50 varied between 0.05 and 0.24 across epochs.",
   "artifacts": {
-    "pytorch_weights": "/kaggle/working/runs/fcd_yolo26s-2/weights/best.pt",
-    "onnx_model": "/kaggle/working/runs/fcd_yolo26s-2/weights/best.onnx"
+    "pytorch_weights": "weights/best.pt",
+    "onnx_model": "weights/best.onnx",
+    "onnx_sha256": "871fd347f590a3bd075d620d84a2d46f970353821954dcafd62e6a68bcebb9a6",
+    "previous_version": "weights/v1/ (fcd-v1, 1024px, release asset fcd_yolo.onnx)"
   }
 }

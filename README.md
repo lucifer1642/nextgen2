@@ -11,7 +11,7 @@ nextgen2/
 ├── start_frontend.bat    next start (production) -> http://localhost:3001
 ├── frontend/             Next.js UI (IDSecure AI)
 ├── models/
-│   ├── fcd_yolo/         M1 YOLO26s forged-character detector (trained on Kaggle GPU)
+│   ├── fcd_yolo/         M1 YOLO26s forged-character detector fcd-v2 (trained on Kaggle GPU)
 │   ├── vit_casia2/       M2 ViT-B/16 photo-splice detector, CASIA 2.0 (Kaggle GPU)
 │   ├── portrait_tamper/  M2 stage 2 portrait photo-swap detector (trained on CPU)
 │   ├── text_tamper/      M3 text-field tamper classifier (trained on CPU)
@@ -36,6 +36,12 @@ URL for everything (the UI forwards `/api/*` to the backend, see frontend/next.c
 Open http://localhost:3001. Demo logins (password `IdSecure@2026`):
 `officer@idsecure.gov.in`, `reviewer@idsecure.gov.in`, `admin@idsecure.gov.in`.
 
+Workflow: the officer screens a document (Draft) and submits it with a recommendation (Awaiting
+reviewer). The reviewer approves, rejects, or returns it with a note; a returned case goes back to the
+officer's desk to fix and resubmit. Officers see only their own cases; reviewers and admins see all.
+The administrator can act in either role and also manages users and the audit log. Each role has its
+own dashboard. Everything is stored in `storage/store.json` (no separate database).
+
 ## Deploy (Vercel UI + Hugging Face backend)
 Vercel hosts only the UI: the backend needs ~1 GB of models and ~2 GB RAM, more than a Vercel
 function allows, so it runs as a Docker Space on Hugging Face (free, 16 GB RAM). The UI forwards
@@ -43,7 +49,8 @@ function allows, so it runs as a Docker Space on Hugging Face (free, 16 GB RAM).
 
 * Model weights are not in git. `scripts/fetch_models.py` downloads the project's own models from
   the GitHub release `models-v1` and the face models (InsightFace buffalo_l, non-commercial licence)
-  from InsightFace's own release.
+  from InsightFace's own release. The forged-character detector is the asset `fcd_yolo_v2.onnx`
+  (`fcd_yolo.onnx` in the same release is the older v1).
 * `.github/workflows/deploy-backend.yml` creates/updates the Space `<hf-user>/nextgen2-api` on every
   push to `main` (needs the repository secret `HF_TOKEN`).
 * On Vercel set Root Directory `frontend` and the environment variable

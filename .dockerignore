@@ -8,6 +8,7 @@ __pycache__
 **/*.pt
 **/*.part
 models/**/data
+models/**/weights/v1
 *.bat
 .git
 .github

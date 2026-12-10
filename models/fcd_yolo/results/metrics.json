@@ -1,14 +1,39 @@
 {
-  "val": {
-    "precision": 0.17878855683460007,
-    "recall": 0.19842312746386334,
-    "mAP50": 0.1388082076552443,
-    "mAP50_95": 0.06053305041633187
+  "epochs_completed": 17,
+  "val_overall": {
+    "precision": 0.4999,
+    "recall": 0.2089,
+    "mAP50": 0.241,
+    "mAP50_95": 0.1751
   },
-  "test_usa_cross_template": {
-    "precision": 0.11896976226508915,
-    "recall": 0.15699695784441547,
-    "mAP50": 0.08656993249786646,
-    "mAP50_95": 0.03150292424886779
-  }
+  "test_overall": {
+    "precision": 0.3186,
+    "recall": 0.1467,
+    "mAP50": 0.1365,
+    "mAP50_95": 0.0823
+  },
+  "test_by_document_type": {
+    "passport": {
+      "test_samples": 5275,
+      "precision": 0.0448,
+      "recall": 0.178,
+      "mAP50": 0.0154,
+      "mAP50_95": 0.0047
+    },
+    "driving_licence": {
+      "test_samples": 7236,
+      "precision": 0.2579,
+      "recall": 0.116,
+      "mAP50": 0.0936,
+      "mAP50_95": 0.0387
+    },
+    "visa": {
+      "test_samples": 4496,
+      "precision": 0.4428,
+      "recall": 0.3386,
+      "mAP50": 0.3509,
+      "mAP50_95": 0.2444
+    }
+  },
+  "onnx_max_abs_diff": 0.011444091796875
 }

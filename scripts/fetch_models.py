@@ -22,7 +22,7 @@ TAG = os.environ.get("MODELS_TAG", "models-v1")
 REL = f"https://github.com/{REPO}/releases/download/{TAG}"
 
 OWN = {  # release asset name -> path in the project
-    "fcd_yolo.onnx": "models/fcd_yolo/weights/best.onnx",
+    "fcd_yolo_v2.onnx": "models/fcd_yolo/weights/best.onnx",   # fcd-v2 (640px tiles); fcd_yolo.onnx is the old v1
     "vit_casia2.onnx": "models/vit_casia2/weights/best.onnx",
     "portrait_tamper.onnx": "models/portrait_tamper/weights/best.onnx",
     "text_tamper.onnx": "models/text_tamper/weights/best.onnx",

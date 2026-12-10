@@ -4,7 +4,7 @@ NextGen ID Screening: single-file CPU runtime and API.
 Everything runs on CPU through ONNX Runtime. Nothing here needs a GPU, torch,
 ultralytics or insightface.
 
-  M1  forged-character detector   YOLO26s ONNX     models/fcd_yolo/weights/best.onnx
+  M1  forged-character detector   YOLO26s ONNX     models/fcd_yolo/weights/best.onnx  (fcd-v2, 640px tiles)
   M2  photo-tamper classifier     ViT-B/16 ONNX    models/vit_casia2/weights/best.onnx
   M3  OCR + MRZ rules             RapidOCR (PP-OCR ONNX) + ICAO 9303 check digits
   M4  face detection + matching   SCRFD + ArcFace  models/face/buffalo_l/*.onnx
@@ -69,9 +69,12 @@ PATHS = dict(
 
 # Defaults used until a calibration file exists.
 DEFAULTS = dict(
-    yolo_conf=0.25,          # models/fcd_yolo/config/thresholds.json
+    yolo_conf=0.50,          # models/fcd_yolo/config/thresholds.json (under 5% false alarms on clean generated documents)
     yolo_iou=0.45,
-    yolo_imgsz=1024,         # the size the detector was trained at
+    yolo_imgsz=640,          # fcd-v2 was trained on 640x640 tiles (the ONNX input is fixed at this size)
+    yolo_tile=True,          # scan larger documents with overlapping tiles at native resolution
+    yolo_tile_overlap=128,
+    yolo_max_side=1280,      # long side is reduced to this before tiling (at most 3 x 3 tiles)
     vit_threshold=0.4437,    # threshold at 10% val FPR on CASIA 2.0
     face_threshold=0.30,     # replaced by `calibrate-face` (FAR 0.1% on degraded LFW pairs)
     review=0.40,             # fusion: >= review -> "review"
@@ -164,11 +167,17 @@ def clean_num(v):
 class ForgedCharDetector:
     def __init__(self):
         self.sess = session(PATHS["yolo_onnx"])
-        self.input = self.sess.get_inputs()[0].name
+        inp = self.sess.get_inputs()[0]
+        self.input = inp.name
         thr = load_json(PATHS["yolo_thresholds"])
         self.conf = float(thr.get("conf_threshold", DEFAULTS["yolo_conf"]))
         self.iou = float(thr.get("iou_threshold", DEFAULTS["yolo_iou"]))
-        self.size = DEFAULTS["yolo_imgsz"]
+        # fcd-v2 is exported with a fixed 640x640 input; a dynamic export (fcd-v1) takes the size from the config
+        fixed = inp.shape[2] if isinstance(inp.shape[2], int) else None
+        self.size = int(fixed or thr.get("imgsz", DEFAULTS["yolo_imgsz"]))
+        self.tile = bool(thr.get("tile", DEFAULTS["yolo_tile"]))
+        self.overlap = min(int(thr.get("tile_overlap", DEFAULTS["yolo_tile_overlap"])), self.size // 2)
+        self.max_side = max(int(thr.get("max_side", DEFAULTS["yolo_max_side"])), self.size)
 
     def letterbox(self, img):
         h, w = img.shape[:2]
@@ -180,25 +189,56 @@ class ForgedCharDetector:
         canvas[top:top + nh, left:left + nw] = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_LINEAR)
         return canvas, r, left, top
 
-    def predict(self, img_bgr, min_conf=0.05):
-        """Returns all boxes >= min_conf as [x1, y1, x2, y2, conf] in original pixels."""
-        canvas, r, left, top = self.letterbox(img_bgr)
+    def _run(self, canvas, min_conf):
+        """One size x size BGR canvas -> (N, 5) [x1, y1, x2, y2, conf] in canvas pixels, before NMS."""
         x = np.ascontiguousarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB).transpose(2, 0, 1))[None]
         out = self.sess.run(None, {self.input: x.astype(np.float32) / 255.0})[0][0].T   # (N, 5)
         out = out[out[:, 4] >= min_conf]
-        if not len(out):
-            return np.zeros((0, 5), np.float32)
         cx, cy, w, h, conf = out.T
-        boxes = np.stack([cx - w / 2, cy - h / 2, w, h], 1)
-        keep = cv2.dnn.NMSBoxes(boxes.tolist(), conf.tolist(), min_conf, self.iou)
-        keep = np.array(keep).reshape(-1)
-        b = boxes[keep]
-        x1 = (b[:, 0] - left) / r
-        y1 = (b[:, 1] - top) / r
-        x2 = (b[:, 0] + b[:, 2] - left) / r
-        y2 = (b[:, 1] + b[:, 3] - top) / r
+        return np.stack([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, conf], 1)
+
+    def _starts(self, n):
+        """Tile offsets along one axis: full coverage, at least `overlap` pixels shared by neighbours."""
+        if n <= self.size:
+            return [0]
+        k = int(math.ceil((n - self.size) / (self.size - self.overlap))) + 1
+        return sorted({int(round(v)) for v in np.linspace(0, n - self.size, k)})
+
+    def predict(self, img_bgr, min_conf=0.05):
+        """Returns all boxes >= min_conf as [x1, y1, x2, y2, conf] in original pixels."""
         H, W = img_bgr.shape[:2]
-        res = np.stack([x1.clip(0, W), y1.clip(0, H), x2.clip(0, W), y2.clip(0, H), conf[keep]], 1)
+        if not self.tile or max(H, W) <= self.size:
+            canvas, r, left, top = self.letterbox(img_bgr)
+            b = self._run(canvas, min_conf)
+            b[:, [0, 2]] = (b[:, [0, 2]] - left) / r
+            b[:, [1, 3]] = (b[:, [1, 3]] - top) / r
+        else:
+            s = min(1.0, self.max_side / max(H, W))
+            img = cv2.resize(img_bgr, (int(round(W * s)), int(round(H * s))), interpolation=cv2.INTER_AREA) if s < 1 else img_bgr
+            h, w = img.shape[:2]
+            parts = []
+            for y in self._starts(h):
+                for x in self._starts(w):
+                    tile = img[y:y + self.size, x:x + self.size]
+                    th, tw = tile.shape[:2]
+                    canvas = np.full((self.size, self.size, 3), 114, np.uint8)
+                    canvas[:th, :tw] = tile
+                    t = self._run(canvas, min_conf)
+                    # a box cut by an inner tile edge is seen whole by the neighbouring tile, so drop it here
+                    cut = ((t[:, 0] < 2) & (x > 0)) | ((t[:, 1] < 2) & (y > 0)) \
+                        | ((t[:, 2] > tw - 2) & (x + tw < w)) | ((t[:, 3] > th - 2) & (y + th < h))
+                    t = t[~cut]
+                    t[:, [0, 2]] = (t[:, [0, 2]] + x) / s
+                    t[:, [1, 3]] = (t[:, [1, 3]] + y) / s
+                    parts.append(t)
+            b = np.concatenate(parts)
+        if not len(b):
+            return np.zeros((0, 5), np.float32)
+        b[:, [0, 2]] = b[:, [0, 2]].clip(0, W)
+        b[:, [1, 3]] = b[:, [1, 3]].clip(0, H)
+        xywh = np.stack([b[:, 0], b[:, 1], b[:, 2] - b[:, 0], b[:, 3] - b[:, 1]], 1)
+        keep = np.array(cv2.dnn.NMSBoxes(xywh.tolist(), b[:, 4].tolist(), min_conf, self.iou)).reshape(-1)
+        res = b[keep]
         return res[np.argsort(-res[:, 4])]
 
 
@@ -556,7 +596,7 @@ def sigmoid(x):
 
 def rule_fusion(f, face_thr, vit_thr, yolo_conf):
     """Noisy-OR of per-module risks. Weights reflect how reliable each module is:
-    face mismatch and MRZ check-digit failures are strong, M1 is weak (test mAP50 0.09)."""
+    face mismatch and MRZ check-digit failures are strong, M1 is weak (fcd-v2 test mAP50 0.14)."""
     risks = {}
     if f.get("face_cosine") is not None and not math.isnan(f["face_cosine"]):
         risks["face_mismatch"] = (0.90, sigmoid((face_thr - f["face_cosine"]) / 0.04))
@@ -1987,12 +2027,37 @@ class AppStore:
         self.lock = threading.RLock()
         if self.path.exists():
             self.d = json.loads(self.path.read_text(encoding="utf-8"))
+            self._migrate()
         else:
             self.d = dict(users=[], sessions={}, documents={}, cases=[], audit=[], settings=dict(retention_days=90), next_id=1)
             for email, name, role in (("officer@idsecure.gov.in", "Verification Officer", "Verification Officer"),
                                       ("reviewer@idsecure.gov.in", "Senior Reviewer", "Reviewer"),
                                       ("admin@idsecure.gov.in", "System Administrator", "Administrator")):
                 self.add_user(email, name, DEMO_PASSWORD, role)
+            self.save()
+
+    def _migrate(self):
+        """Older stores used one-step officer reviews; map them onto the officer -> reviewer workflow."""
+        old = {"PENDING": "DRAFT", "APPROVED_FOR_SCREENING": "APPROVED", "FLAGGED_FOR_ESCALATION": "AWAITING_REVIEW",
+               "REJECTED_QUALITY": "REJECTED"}
+        names = {u["id"]: u["full_name"] for u in self.d["users"]}
+        changed = False
+        for c in self.d["cases"]:
+            if c.get("review_status") in old:
+                c["review_status"] = old[c["review_status"]]
+                changed = True
+            if "created_by_name" not in c:
+                c["created_by_name"] = names.get(c.get("created_by"), "Unknown officer")
+                changed = True
+            for r in c.get("reviews", []):
+                if "action" not in r:
+                    r["action"] = old.get(r.get("decision"), r.get("decision"))
+                    if r["action"] == "AWAITING_REVIEW":
+                        r["action"] = "SUBMITTED"
+                    r["decision"] = r["action"]
+                    r.setdefault("actor_role", "Verification Officer")
+                    changed = True
+        if changed:
             self.save()
 
     def save(self):
@@ -2167,7 +2232,7 @@ def build_case(store, user, doc_rec, selfie_rec, res, quality, annotated_path):
                             region_anomaly_score=pt["prob"], reason="Portrait photo-swap detector"))
     scores = [v for v in (pt["prob"], pt.get("splice_prob"), fc["max_conf"]) if v is not None]
 
-    preds = [dict(model_name="Forged-character detector", model_version="YOLO26s fcd-v1", prediction_label=f"{fc['boxes']} regions",
+    preds = [dict(model_name="Forged-character detector", model_version="YOLO26s fcd-v2", prediction_label=f"{fc['boxes']} regions",
                   confidence=fc["max_conf"] or 0.0)]
     if pt["prob"] is not None:
         preds.append(dict(model_name="Portrait photo-swap detector", model_version="resnet18 stage2-v1",
@@ -2190,7 +2255,7 @@ def build_case(store, user, doc_rec, selfie_rec, res, quality, annotated_path):
         original_filename=doc_rec["original_filename"], mime_type=doc_rec["mime_type"],
         document_category=category, verification_status=status,
         overall_confidence=round(1 - res["fraud_probability"], 4), processing_time_ms=round(res["total_sec"] * 1000, 1),
-        review_status="PENDING", quality=quality,
+        review_status="DRAFT", quality=quality,
         consistency_checks=dict(decision=res["decision"], fraud_probability=res["fraud_probability"], reasons=res["reasons"],
                                 contributions=res["contributions"], features=res["features"], timings_sec=res["timings_sec"]),
         evidence=E,
@@ -2210,13 +2275,13 @@ def build_case(store, user, doc_rec, selfie_rec, res, quality, annotated_path):
                      suspicious_regions=regions, has_heatmap=bool(annotated_path), heatmap_path=annotated_path,
                      model_version="YOLO26s + portrait detector + ViT-B/16",
                      limitations="Red boxes: forged-character detections. Green: detected portrait. Blue: MRZ region."),
-        ai_predictions=preds, reviews=[], created_by=user["id"], created_at=now, updated_at=now,
+        ai_predictions=preds, reviews=[], created_by=user["id"], created_by_name=user["full_name"], created_at=now, updated_at=now,
     )
     return case
 
 
 def case_public(c):
-    out = {k: v for k, v in c.items() if k not in ("created_by",)}
+    out = dict(c)
     out["anomaly"] = {k: v for k, v in c["anomaly"].items() if k != "heatmap_path"}
     return out
 
@@ -2259,14 +2324,19 @@ def model_registry():
         return load_json(p, {})
 
     yolo = j(MODELS / "fcd_yolo" / "results" / "metrics.json")
+    yolo_card = j(MODELS / "fcd_yolo" / "config" / "model_card.json")
+    yolo_val = yolo.get("val_overall") or yolo.get("val", {})                       # fcd-v2 keys, then fcd-v1 keys
+    yolo_test = yolo.get("test_overall") or yolo.get("test_usa_cross_template", {})
+    yolo_n = sum(v for v in yolo_card.get("split_samples", {}).values() if isinstance(v, int))
     vit = j(MODELS / "vit_casia2" / "results" / "metrics.json")
     por = j(PATHS["portrait_dir"] / "results" / "metrics.json")
     face = j(MODELS / "face" / "metrics.json")
     fus = j(PATHS["fusion_dir"] / "results" / "metrics.json")
     rows = [
-        dict(model_name="Forged-character detector (YOLO26s)", version="fcd-v1", dataset_version="FCD-P/D/V country split",
-             metric="mAP50", val_score=yolo.get("val", {}).get("mAP50", 0), test_score=yolo.get("test_usa_cross_template", {}).get("mAP50", 0),
-             avg_inference_ms=450, key="fcd_yolo"),
+        dict(model_name="Forged-character detector (YOLO26s)", version=yolo_card.get("version", "fcd-v1"),
+             dataset_version="FCD-P/D/V country split",
+             metric="mAP50", val_score=yolo_val.get("mAP50", 0), test_score=yolo_test.get("mAP50", 0),
+             avg_inference_ms=750, key="fcd_yolo"),
         dict(model_name="Photo splice detector (ViT-B/16)", version="casia2-v1", dataset_version="CASIA 2.0 source-image split",
              metric="AUC", val_score=vit.get("val", {}).get("auc", 0), test_score=vit.get("test_casia2_heldout", {}).get("auc", 0),
              avg_inference_ms=200, key="vit_casia2"),
@@ -2295,9 +2365,9 @@ def model_registry():
         r.update(id=i + 1, status="ACTIVE",
                  plots=[f"/api/models/plots/{r['key']}/{p}" for p in MODEL_PLOTS.get(r["key"], [])
                         if (MODELS / r["key"] / ("results" if r["key"] != "face" else "") / p).exists()])
-    yolo_m = load_json(MODELS / "fcd_yolo" / "data" / "split_counts.json", {})
     datasets = [
-        dict(id=1, name="FCD-P / FCD-D / FCD-V", version="kaggle", total_images=22385, splits_summary="train CA/IE/KR/PK, val AU/JP, test USA"),
+        dict(id=1, name="FCD-P / FCD-D / FCD-V", version="kaggle", total_images=yolo_n or 22385,
+             splits_summary="train CA/IE/KR/PK, val AU/JP, test USA" + (" (640px tiles)" if yolo_n else "")),
         dict(id=2, name="CASIA 2.0", version="kaggle", total_images=12614, splits_summary="train 10878 / val 873 / test 863"),
         dict(id=3, name="LFW", version="figshare", total_images=13233, splits_summary="DevTrain 2200 pairs / DevTest 1000 pairs"),
     ]
@@ -2332,6 +2402,11 @@ def add_frontend_routes(app, get_screener):
         notes: str = ""
         field_corrections: dict = {}
 
+    class SubmitReq(BaseModel):
+        recommendation: str = ""
+        notes: str = ""
+        field_corrections: dict = {}
+
     class CreateUserReq(BaseModel):
         email: str
         full_name: str
@@ -2358,6 +2433,34 @@ def add_frontend_routes(app, get_screener):
         if u["role"] != "Administrator":
             raise HTTPException(403, "Administrator role required.")
         return u
+
+    # Workflow: officer screens (DRAFT) -> submits (AWAITING_REVIEW) -> reviewer APPROVED / REJECTED / RETURNED;
+    # a RETURNED case goes back to its officer, who fixes it and resubmits. Administrators can act in either role.
+    def officer(u=Depends(current_user)):
+        if u["role"] not in ("Verification Officer", "Administrator"):
+            raise HTTPException(403, "Only verification officers can screen and submit cases.")
+        return u
+
+    def reviewer(u=Depends(current_user)):
+        if u["role"] not in ("Reviewer", "Administrator"):
+            raise HTTPException(403, "Only reviewers can decide cases.")
+        return u
+
+    def visible_cases(u):
+        cs = store.d["cases"]
+        return [c for c in cs if c.get("created_by") == u["id"]] if u["role"] == "Verification Officer" else cs
+
+    def apply_corrections(c, corrections):
+        for f in c["extracted_fields"]:
+            if f["field_name"] in corrections and corrections[f["field_name"]]:
+                f["corrected_value"] = corrections[f["field_name"]]
+                f["is_corrected"] = True
+
+    def add_event(c, u, action, notes, corrections=None, recommendation=None):
+        c["reviews"].insert(0, dict(id=store.new_id(), action=action, decision=action, notes=notes, reviewer_name=u["full_name"],
+                                    actor_role=u["role"], recommendation=recommendation or None, corrections=corrections or {},
+                                    created_at=_now()))
+        c["updated_at"] = c["reviews"][0]["created_at"]
 
     @app.post("/api/auth/login")
     def login(req: LoginReq):
@@ -2418,7 +2521,7 @@ def add_frontend_routes(app, get_screener):
         return img
 
     @app.post("/api/verification/process")
-    def process(req: ProcessReq, u=Depends(current_user)):
+    def process(req: ProcessReq, u=Depends(officer)):
         doc_rec = store.d["documents"].get(req.file_uuid)
         if not doc_rec:
             raise HTTPException(404, "Uploaded document not found.")
@@ -2438,8 +2541,11 @@ def add_frontend_routes(app, get_screener):
 
     @app.get("/api/verification/history")
     def history(search: str | None = None, category: str | None = None, status: str | None = Query(None),
-                page: int = 1, page_size: int = 15, u=Depends(current_user)):
-        items = store.d["cases"]
+                review: str | None = None, page: int = 1, page_size: int = 15, u=Depends(current_user)):
+        items = visible_cases(u)
+        if review and review != "ALL":
+            want = set(review.split(","))
+            items = [c for c in items if c["review_status"] in want]
         if search:
             s_ = search.lower()
             items = [c for c in items if s_ in c["case_code"].lower() or s_ in c["original_filename"].lower()]
@@ -2450,78 +2556,182 @@ def add_frontend_routes(app, get_screener):
         page = max(page, 1)
         sl = items[(page - 1) * page_size: page * page_size]
         keys = ("id", "case_code", "document_category", "verification_status", "overall_confidence", "processing_time_ms",
-                "review_status", "created_at", "original_filename")
-        return dict(total=len(items), page=page, page_size=page_size, items=[{k: c[k] for k in keys} for c in sl])
+                "review_status", "created_at", "updated_at", "original_filename", "created_by_name")
+        return dict(total=len(items), page=page, page_size=page_size, items=[{k: c.get(k) for k in keys} for c in sl])
 
-    def get_case_or_404(case_id):
+    def get_case_or_404(case_id, u):
         c = store.case(case_id)
         if not c:
             raise HTTPException(404, "Verification case not found.")
+        if u["role"] == "Verification Officer" and c.get("created_by") != u["id"]:
+            raise HTTPException(403, "This case belongs to another officer.")
         return c
 
     @app.get("/api/verification/{case_id}")
     def get_case(case_id: str, u=Depends(current_user)):
-        return case_public(get_case_or_404(case_id))
+        return case_public(get_case_or_404(case_id, u))
+
+    @app.post("/api/verification/{case_id}/submit")
+    def submit(case_id: str, req: SubmitReq, u=Depends(officer)):
+        c = get_case_or_404(case_id, u)
+        if c["review_status"] not in ("DRAFT", "RETURNED"):
+            raise HTTPException(409, f"Case is already {c['review_status'].replace('_', ' ').lower()}.")
+        if req.recommendation not in ("", "APPROVE", "REJECT", "UNSURE"):
+            raise HTTPException(400, "Recommendation must be APPROVE, REJECT or UNSURE.")
+        action = "RESUBMITTED" if c["review_status"] == "RETURNED" else "SUBMITTED"
+        with store.lock:
+            apply_corrections(c, req.field_corrections)
+            add_event(c, u, action, req.notes, req.field_corrections, req.recommendation)
+            c["review_status"] = "AWAITING_REVIEW"
+            store.save()
+        store.audit(u, f"CASE_{action}", "VERIFICATION_CASE", c["case_code"], f"recommendation={req.recommendation or 'none'}")
+        return case_public(c)
 
     @app.post("/api/verification/{case_id}/review")
-    def review(case_id: str, req: ReviewReq, u=Depends(current_user)):
-        c = get_case_or_404(case_id)
-        now = _now()
+    def review(case_id: str, req: ReviewReq, u=Depends(reviewer)):
+        c = get_case_or_404(case_id, u)
+        if req.decision not in ("APPROVED", "REJECTED", "RETURNED"):
+            raise HTTPException(400, "Decision must be APPROVED, REJECTED or RETURNED.")
+        if c["review_status"] != "AWAITING_REVIEW":
+            raise HTTPException(409, "Only cases awaiting review can be decided.")
+        if req.decision == "RETURNED" and not req.notes.strip():
+            raise HTTPException(400, "Tell the officer what to fix when returning a case.")
         with store.lock:
-            for f in c["extracted_fields"]:
-                if f["field_name"] in req.field_corrections and req.field_corrections[f["field_name"]]:
-                    f["corrected_value"] = req.field_corrections[f["field_name"]]
-                    f["is_corrected"] = True
-            c["reviews"].insert(0, dict(id=store.new_id(), decision=req.decision, notes=req.notes, reviewer_name=u["full_name"],
-                                        created_at=now, corrections=req.field_corrections))
+            apply_corrections(c, req.field_corrections)
+            add_event(c, u, req.decision, req.notes, req.field_corrections)
             c["review_status"] = req.decision
-            c["updated_at"] = now
             store.save()
-        store.audit(u, "OFFICER_REVIEW_RECORDED", "VERIFICATION_CASE", c["case_code"], f"decision={req.decision}")
+        store.audit(u, f"CASE_{req.decision}", "VERIFICATION_CASE", c["case_code"], f"by={u['role']}")
         return case_public(c)
 
     @app.get("/api/verification/{case_id}/heatmap")
     def heatmap(case_id: str, u=Depends(current_user)):
-        p = get_case_or_404(case_id)["anomaly"].get("heatmap_path")
+        p = get_case_or_404(case_id, u)["anomaly"].get("heatmap_path")
         if not p or not Path(p).exists():
             raise HTTPException(404, "Heatmap not available for this case.")
         return FileResponse(p, media_type="image/jpeg")
 
     @app.get("/api/verification/{case_id}/document")
     def document_file(case_id: str, u=Depends(current_user)):
-        rec = store.d["documents"].get(get_case_or_404(case_id)["file_uuid"])
+        rec = store.d["documents"].get(get_case_or_404(case_id, u)["file_uuid"])
         if not rec or not Path(rec["storage_path"]).exists():
             raise HTTPException(404, "Stored document not found.")
         return FileResponse(rec["storage_path"], media_type=rec["mime_type"])
 
     @app.get("/api/reports/{case_id}/pdf")
     def pdf(case_id: str, u=Depends(current_user)):
-        c = get_case_or_404(case_id)
+        c = get_case_or_404(case_id, u)
         path = STORE_DIR / "reports" / f"{c['case_code']}_report.pdf"
         write_pdf_report(c, path)
         store.audit(u, "PDF_REPORT_DOWNLOADED", "REPORT", c["case_code"])
         return FileResponse(path, media_type="application/pdf", filename=f"{c['case_code']}_IDSecure_Report.pdf")
 
-    def summary():
-        cs = store.d["cases"]
+    def summary(cs=None):
+        cs = store.d["cases"] if cs is None else cs
         from collections import Counter
         daily = Counter(c["created_at"][:10] for c in cs)
         keys = ("case_code", "document_category", "verification_status", "review_status", "overall_confidence",
-                "processing_time_ms", "created_at", "original_filename")
+                "processing_time_ms", "created_at", "original_filename", "created_by_name")
         return dict(
-            total_processed=len(cs), awaiting_review=sum(c["review_status"] == "PENDING" for c in cs),
-            completed_screenings=sum(c["review_status"] != "PENDING" for c in cs),
+            total_processed=len(cs), awaiting_review=sum(c["review_status"] == "AWAITING_REVIEW" for c in cs),
+            completed_screenings=sum(c["review_status"] in ("APPROVED", "REJECTED") for c in cs),
+            review_distribution=[dict(name=k, value=v) for k, v in Counter(c["review_status"] for c in cs).items()],
             processing_errors=sum(c["verification_status"] == "PROCESSING ERROR" for c in cs),
             avg_processing_time_ms=round(float(np.mean([c["processing_time_ms"] for c in cs])) if cs else 0.0, 2),
             category_distribution=[dict(name=k, value=v) for k, v in Counter(c["document_category"] for c in cs).items()],
             status_distribution=[dict(name=k, value=v) for k, v in Counter(c["verification_status"] for c in cs).items()],
             daily_activity=[dict(date=d, count=daily[d]) for d in sorted(daily)[-14:]],
-            recent_cases=[{k: c[k] for k in keys} for c in cs[:8]],
+            recent_cases=[{k: c.get(k) for k in keys} for c in cs[:8]],
         )
+
+    def _hours(a, b):
+        from datetime import datetime
+        return (datetime.fromisoformat(b) - datetime.fromisoformat(a)).total_seconds() / 3600
+
+    def case_brief(c, **extra):
+        cc = c["consistency_checks"]
+        return dict(case_code=c["case_code"], document_category=c["document_category"], review_status=c["review_status"],
+                    verification_status=c["verification_status"], decision=cc.get("decision"),
+                    fraud_probability=cc.get("fraud_probability"), created_by_name=c.get("created_by_name"),
+                    created_at=c["created_at"], updated_at=c.get("updated_at"), **extra)
+
+    def officer_view(u, cs):
+        from collections import Counter
+        st = Counter(c["review_status"] for c in cs)
+        todo = [case_brief(c, last_note=next((r["notes"] for r in c["reviews"] if r["action"] == "RETURNED"), None))
+                for c in cs if c["review_status"] in ("RETURNED", "DRAFT")]
+        todo.sort(key=lambda x: (x["review_status"] != "RETURNED", x["created_at"]), reverse=False)
+        updates = sorted(({**case_brief(c), **{k: r[k] for k in ("action", "notes", "reviewer_name", "actor_role")},
+                           "at": r["created_at"]} for c in cs for r in c["reviews"] if r.get("actor_role") != "Verification Officer"
+                          and r["action"] in ("APPROVED", "REJECTED", "RETURNED")), key=lambda x: x["at"], reverse=True)[:8]
+        decided = st["APPROVED"] + st["REJECTED"]
+        return dict(kind="officer", counts=dict(draft=st["DRAFT"], awaiting=st["AWAITING_REVIEW"], returned=st["RETURNED"],
+                                                 approved=st["APPROVED"], rejected=st["REJECTED"]),
+                    approval_rate=round(st["APPROVED"] / decided, 3) if decided else None,
+                    action_items=todo[:8], updates=updates)
+
+    def reviewer_view(u, cs):
+        from collections import Counter
+        now = _now()
+        queue = [case_brief(c, waiting_hours=round(_hours(next((r["created_at"] for r in c["reviews"]
+                                                                  if r["action"] in ("SUBMITTED", "RESUBMITTED")), c["created_at"]), now), 1),
+                            recommendation=next((r.get("recommendation") for r in c["reviews"]
+                                                 if r["action"] in ("SUBMITTED", "RESUBMITTED")), None),
+                            officer_notes=next((r["notes"] for r in c["reviews"] if r["action"] in ("SUBMITTED", "RESUBMITTED")), None))
+                 for c in cs if c["review_status"] == "AWAITING_REVIEW"]
+        queue.sort(key=lambda x: -(x["fraud_probability"] or 0))
+        mine, turn = [], []
+        for c in cs:
+            evs = c["reviews"][::-1]  # oldest first
+            for i, r in enumerate(evs):
+                if r["action"] in ("APPROVED", "REJECTED", "RETURNED") and r["reviewer_name"] == u["full_name"]:
+                    mine.append({**case_brief(c), "action": r["action"], "notes": r["notes"], "at": r["created_at"]})
+                    sub = next((p["created_at"] for p in evs[:i][::-1] if p["action"] in ("SUBMITTED", "RESUBMITTED")), None)
+                    if sub:
+                        turn.append(_hours(sub, r["created_at"]))
+        mine.sort(key=lambda x: x["at"], reverse=True)
+        mix = Counter(m["action"] for m in mine)
+        # Where the reviewer disagreed with the AI's recommendation.
+        overrides = sum((m["action"] == "APPROVED" and m["decision"] == "reject") or (m["action"] == "REJECTED" and m["decision"] == "pass")
+                        for m in mine)
+        return dict(kind="reviewer", queue=queue[:10], queue_size=len(queue),
+                    high_risk=sum((q["fraud_probability"] or 0) >= 0.5 for q in queue),
+                    oldest_hours=max((q["waiting_hours"] for q in queue), default=0),
+                    decided_today=sum(m["at"][:10] == now[:10] for m in mine),
+                    decision_mix=[dict(name=k, value=mix[k]) for k in ("APPROVED", "REJECTED", "RETURNED")],
+                    avg_turnaround_hours=round(float(np.mean(turn)), 1) if turn else None,
+                    ai_overrides=overrides, recent_decisions=mine[:6])
+
+    def admin_view(u, cs):
+        from collections import Counter
+        users = store.d["users"]
+        roles = Counter(x["role"] for x in users if x["is_active"])
+        st = Counter(c["review_status"] for c in cs)
+        per = {}
+        for c in cs:
+            p = per.setdefault(c.get("created_by_name") or "Unknown", dict(name=c.get("created_by_name") or "Unknown",
+                                                                          screened=0, approved=0, rejected=0, returned=0))
+            p["screened"] += 1
+            p["returned"] += sum(r["action"] == "RETURNED" for r in c["reviews"])
+            if c["review_status"] in ("APPROVED", "REJECTED"):
+                p[c["review_status"].lower()] += 1
+        today = _now()[:10]
+        audit = store.d["audit"]
+        return dict(kind="admin",
+                    users=dict(total=len(users), active=sum(x["is_active"] for x in users),
+                               by_role=[dict(name=r, value=roles[r]) for r in ROLES]),
+                    pipeline=[dict(name=k, value=st[k]) for k in ("DRAFT", "AWAITING_REVIEW", "RETURNED", "APPROVED", "REJECTED")],
+                    officers=sorted(per.values(), key=lambda p: -p["screened"]),
+                    logins_today=sum(a["action"] == "LOGIN_SUCCESS" and a["created_at"][:10] == today for a in audit),
+                    failed_logins_today=sum(a["action"] == "LOGIN_FAILED" and a["created_at"][:10] == today for a in audit),
+                    events_today=sum(a["created_at"][:10] == today for a in audit),
+                    recent_audit=audit[:8], retention_days=store.d["settings"]["retention_days"])
 
     @app.get("/api/dashboard/summary")
     def dashboard(u=Depends(current_user)):
-        return summary()
+        cs = visible_cases(u)
+        view = {"Verification Officer": officer_view, "Reviewer": reviewer_view, "Administrator": admin_view}[u["role"]](u, cs)
+        return dict(summary(cs), role_view=view)
 
     def evaluation():
         rows, _ = model_registry()
@@ -2535,7 +2745,7 @@ def add_frontend_routes(app, get_screener):
 
     @app.get("/api/dashboard/analytics")
     def analytics(u=Depends(current_user)):
-        return dict(live_volume=summary(), held_out_evaluation=evaluation())
+        return dict(live_volume=summary(visible_cases(u)), held_out_evaluation=evaluation())
 
     @app.get("/api/models")
     def models(u=Depends(current_user)):

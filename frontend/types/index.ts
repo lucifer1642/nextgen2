@@ -89,15 +89,36 @@ export interface VerificationCase {
     prediction_label: string;
     confidence: number;
   }>;
-  reviews: Array<{
-    id: number;
-    decision: string;
-    notes: string | null;
-    reviewer_name: string;
-    created_at: string;
-  }>;
+  reviews: WorkflowEvent[];
+  created_by?: number;
+  created_by_name?: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface WorkflowEvent {
+  id: number;
+  action: "SUBMITTED" | "RESUBMITTED" | "APPROVED" | "REJECTED" | "RETURNED" | string;
+  decision: string;
+  notes: string | null;
+  reviewer_name: string;
+  actor_role?: string;
+  recommendation?: string | null;
+  corrections?: Record<string, string>;
+  created_at: string;
+}
+
+export interface CaseBrief {
+  case_code: string;
+  document_category: string;
+  review_status: string;
+  verification_status: string;
+  decision: "pass" | "review" | "reject" | null;
+  fraud_probability: number | null;
+  created_by_name: string | null;
+  created_at: string;
+  updated_at: string | null;
+  [k: string]: any;
 }
 
 export interface DashboardSummary {
@@ -106,6 +127,8 @@ export interface DashboardSummary {
   completed_screenings: number;
   processing_errors: number;
   avg_processing_time_ms: number;
+  review_distribution: Array<{ name: string; value: number }>;
+  role_view: any;
   category_distribution: Array<{ name: string; value: number }>;
   status_distribution: Array<{ name: string; value: number }>;
   daily_activity: Array<{ date: string; count: number }>;

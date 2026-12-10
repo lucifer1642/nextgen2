@@ -2,11 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Loader2 } from "lucide-react";
 import CaseResultView from "@/components/CaseResultView";
-import GovShell from "@/components/GovShell";
+import AppShell from "@/components/AppShell";
 import { api } from "@/services/api";
 import { VerificationCase } from "@/types";
+import { Alert } from "@/components/ui";
 
 export default function CaseDetailPage({ params }: { params: { id: string } }) {
   const [data, setData] = useState<VerificationCase | null>(null);
@@ -17,19 +18,24 @@ export default function CaseDetailPage({ params }: { params: { id: string } }) {
   }, [params.id]);
 
   return (
-    <GovShell>
-      <div className="space-y-4">
-        <Link href="/history" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E40AF] hover:underline">
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Back to Verification History
+    <AppShell>
+      <div className="space-y-5">
+        <Link href="/history" className="inline-flex items-center gap-1.5 text-[13px] text-zinc-500 transition-colors hover:text-zinc-900">
+          <ArrowLeft className="h-4 w-4" />
+          Case history
         </Link>
-        {error && <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
+        {error && <Alert>{error}</Alert>}
         {data ? (
           <CaseResultView initialCase={data} onCaseUpdated={setData} />
         ) : (
-          !error && <div className="p-8 text-center text-sm text-slate-500">Loading case record...</div>
+          !error && (
+            <div className="flex items-center justify-center gap-2 py-24 text-sm text-zinc-500">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Loading case…
+            </div>
+          )
         )}
       </div>
-    </GovShell>
+    </AppShell>
   );
 }
