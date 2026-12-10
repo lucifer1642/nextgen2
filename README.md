@@ -23,15 +23,22 @@ nextgen2/
 └── storage/              uploads, annotated images, PDF reports, store.json (cases/users/audit)
 ```
 
-## Run
+## Run (Windows, fresh clone)
+Needs only **Python 3.11** (with "Add to PATH") and **Node.js 18+**. Then double-click **`start.bat`**.
+The first run installs the Python and UI packages, downloads the model weights (~1 GB, from this
+repo's `models-v1` release), builds the UI, starts both servers and opens **http://localhost:3001**
+by itself (15-25 minutes, mostly download). Later runs take about 20 seconds. `stop.bat` stops both.
+The training datasets (`data/`, LFW, ~450 MB) are **not** needed to run or evaluate the app.
+
+Manual equivalent:
 ```
 pip install -r requirements.txt
-python scripts/fetch_models.py   # fresh clone only: downloads the ONNX weights (~1.1 GB)
+python scripts/fetch_models.py   # downloads only the missing ONNX weights
 start_backend.bat          (or: python nextgen.py serve)
 start_frontend.bat         (first run installs node packages)
 ```
-Or just double-click `start.bat`: it starts both and opens **http://localhost:3001**, the one
-URL for everything (the UI forwards `/api/*` to the backend, see frontend/next.config.mjs).
+The UI forwards `/api/*` to the backend (see frontend/next.config.mjs), so localhost:3001 is the
+one URL for everything.
 
 Open http://localhost:3001. Demo logins (password `IdSecure@2026`):
 `officer@idsecure.gov.in`, `reviewer@idsecure.gov.in`, `admin@idsecure.gov.in`.
