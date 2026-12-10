@@ -1,2 +1,5 @@
 *.bat text eol=crlf
 *.cmd text eol=crlf
+# model files are data: never convert line endings (LightGBM fails on CRLF)
+models/** -text
+*.pkl binary
